@@ -1,0 +1,52 @@
+# SentinelKit
+
+**Securing systems at scale — one check at a time.**
+
+SentinelKit is a unified, zero-dependency security toolkit that brings
+together HTTP header checks, log analysis, and secrets scanning under one
+CLI, with a unified risk score and shareable reports.
+
+> Status: Day 5 of a 14-day build. See [ROADMAP.md](ROADMAP.md).
+
+## Quick start
+
+```bash
+python -m sentinelkit --help
+python -m sentinelkit modules
+python -m sentinelkit headers example.com
+python -m sentinelkit headers example.com --json
+python -m sentinelkit logs /var/log/auth.log
+python -m sentinelkit logs /var/log/auth.log --threshold 5 --json
+python -m sentinelkit logs examples/sample-auth.log
+python -m sentinelkit logs /var/log/auth.log --allow 10.0.0.0/8
+```
+
+## Headers check
+
+Fetches a URL (https assumed when no scheme is given) and reports PASS/MISS
+for six security headers: Strict-Transport-Security, Content-Security-Policy,
+X-Content-Type-Options, X-Frame-Options, Referrer-Policy, and
+Permissions-Policy. Headers are weighted (HSTS and CSP 25 each,
+X-Content-Type-Options and X-Frame-Options 15 each, Referrer-Policy and
+Permissions-Policy 10 each) for a 0-100 score and a letter grade
+(A >= 90, B >= 80, C >= 70, D >= 60, otherwise F). Add `--json` for a
+machine-readable report with per-header weight and points. Exit code is
+0 when all are present, 1 when any are missing, and 2 when the URL
+cannot be fetched.
+
+## Logs check
+
+Parses auth/access log lines into structured events (source IP — IPv4 or
+IPv6, username, success/failure, timestamp where present) and flags any
+source IP with at least `--threshold` failures (default 5) as a brute-force
+suspect, listing the usernames targeted. Severity scales with the
+threshold: medium at the threshold, high at 2x, critical at 4x. If a
+suspect IP also has a successful login after its failures, that is flagged
+as a possible compromise worth investigating. Known-good sources (monitoring
+hosts, NAT gateways, your own scanners) can be exempted with repeatable
+`--allow IP/CIDR` flags. Try it on the bundled sample:
+`python -m sentinelkit logs examples/sample-auth.log`. Add `--json` for a
+machine-readable report. Exit code is 0 when no suspect is found, 1 when at
+least one is, and 2 when the file cannot be read or an option is invalid.
+
+Built by [Sujith Kumar Navva](https://github.com/sujithnavva) — Cybersecurity Engineer.
