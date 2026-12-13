@@ -5,6 +5,7 @@ import sys
 
 from . import __version__
 from .logs import DEFAULT_THRESHOLD, analyze_file
+from .secrets import analyze_file as analyze_secrets_file
 from .headers import (
     DEFAULT_TIMEOUT,
     FetchError,
@@ -92,6 +93,35 @@ def _run_logs(args):
     return 1 if report["suspects"] else 0
 
 
+def _run_secrets(args):
+    """Scan one file for leaked secrets; values are always redacted.
+
+    Exit codes: 0 = nothing found, 1 = at least one finding,
+    2 = the file could not be read.
+    """
+    try:
+        report = analyze_secrets_file(args.path)
+    except OSError as exc:
+        if args.json:
+            print(json.dumps({"module": "secrets", "error": str(exc)}, indent=2))
+        else:
+            print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        for finding in report["findings"]:
+            print(f"[FOUND] {finding['type']} at {report['source']}:"
+                  f"{finding['line']}:{finding['column']} "
+                  f"(severity: {finding['severity']}) {finding['value']}")
+        if report["findings"]:
+            print(f"{report['total']} potential secret(s) found - "
+                  "rotate them and remove from the file.")
+        else:
+            print("Clean. No secrets found.")
+    return 1 if report["findings"] else 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="sentinelkit",
@@ -116,6 +146,10 @@ def main(argv=None):
                            "(repeatable; e.g. --allow 10.0.0.0/8)")
     logs.add_argument("--json", action="store_true",
                       help="print the report as JSON instead of text")
+    secrets = sub.add_parser("secrets", help=MODULES["secrets"])
+    secrets.add_argument("path", help="file to scan for leaked secrets")
+    secrets.add_argument("--json", action="store_true",
+                         help="print the report as JSON instead of text")
     args = parser.parse_args(argv)
     if args.command == "modules":
         for name, desc in MODULES.items():
@@ -125,6 +159,8 @@ def main(argv=None):
         return _run_headers(args)
     if args.command == "logs":
         return _run_logs(args)
+    if args.command == "secrets":
+        return _run_secrets(args)
     parser.print_help()
     return 0
 

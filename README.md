@@ -6,7 +6,7 @@ SentinelKit is a unified, zero-dependency security toolkit that brings
 together HTTP header checks, log analysis, and secrets scanning under one
 CLI, with a unified risk score and shareable reports.
 
-> Status: Day 5 of a 14-day build. See [ROADMAP.md](ROADMAP.md).
+> Status: Day 6 of a 14-day build. See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 
@@ -19,6 +19,8 @@ python -m sentinelkit logs /var/log/auth.log
 python -m sentinelkit logs /var/log/auth.log --threshold 5 --json
 python -m sentinelkit logs examples/sample-auth.log
 python -m sentinelkit logs /var/log/auth.log --allow 10.0.0.0/8
+python -m sentinelkit secrets config.py
+python -m sentinelkit secrets .env --json
 ```
 
 ## Headers check
@@ -48,5 +50,19 @@ hosts, NAT gateways, your own scanners) can be exempted with repeatable
 `python -m sentinelkit logs examples/sample-auth.log`. Add `--json` for a
 machine-readable report. Exit code is 0 when no suspect is found, 1 when at
 least one is, and 2 when the file cannot be read or an option is invalid.
+
+## Secrets check
+
+Scans a single file line by line for leaked credentials: AWS access keys,
+GitHub and Slack tokens, Stripe live keys, Google API keys, JWTs, bearer
+tokens, private-key headers, and generic `password = "..."` / `API_KEY=...`
+assignments. Findings report only the type, line:column, and severity
+(medium/high/critical) — the value itself is never printed or stored, only
+`[REDACTED]`, so output is safe to paste into an issue. Obvious placeholders
+(`your-key-here`, `changeme`, `${ENV}` lookups) are ignored, and a key that
+matches a specific pattern is reported once under that type, not again as a
+generic assignment. Add `--json` for a machine-readable report. Exit code is
+0 when clean, 1 when anything is found, and 2 when the file cannot be read.
+Folder scanning with ignore rules lands on Day 7.
 
 Built by [Sujith Kumar Navva](https://github.com/sujithnavva) — Cybersecurity Engineer.

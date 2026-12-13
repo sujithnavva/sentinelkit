@@ -10,7 +10,7 @@ Start: 2026-12-08 · Finish: 2026-12-21 · 2-3 meaningful commits per day
 | 3 | Dec 10 | Headers scoring, grades, JSON output | ✅ done |
 | 4 | Dec 11 | Logs module: parser + brute-force detection | ✅ done |
 | 5 | Dec 12 | Logs: thresholds, sample data, edge cases | ✅ done |
-| 6 | Dec 13 | Secrets module: patterns + redaction |  |
+| 6 | Dec 13 | Secrets module: patterns + redaction | ✅ done |
 | 7 | Dec 14 | Secrets: folder scan, ignore rules, exit codes |  |
 | 8 | Dec 15 | Unified risk score across modules |  |
 | 9 | Dec 16 | JSON report generator |  |
