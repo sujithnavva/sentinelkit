@@ -21,6 +21,7 @@ python -m sentinelkit logs examples/sample-auth.log
 python -m sentinelkit logs /var/log/auth.log --allow 10.0.0.0/8
 python -m sentinelkit secrets config.py
 python -m sentinelkit secrets .env --json
+python -m sentinelkit ui            # local dashboard at http://127.0.0.1:8765
 ```
 
 ## Headers check
@@ -64,5 +65,22 @@ matches a specific pattern is reported once under that type, not again as a
 generic assignment. Add `--json` for a machine-readable report. Exit code is
 0 when clean, 1 when anything is found, and 2 when the file cannot be read.
 Folder scanning with ignore rules lands on Day 7.
+
+## Web UI
+
+```bash
+python -m sentinelkit ui                 # http://127.0.0.1:8765
+python -m sentinelkit ui --port 9000     # custom port
+```
+
+A local dashboard for all three checks — headers grade/score cards, log
+brute-force findings with severity, and redacted secrets results, each
+with JSON view/download. Built on Python's stdlib `http.server` only, so
+the zero-dependency promise holds: no installs, no CDN, no external
+assets. Binds `127.0.0.1` by default (localhost only); pasted input is
+capped at 1 MB and file scans at 5 MB. API: `POST /api/headers`,
+`POST /api/logs`, `POST /api/secrets`, `GET /api/health`.
+
+<!-- Screenshot placeholder: add dashboard screenshot here (docs/ui.png) -->
 
 Built by [Sujith Kumar Navva](https://github.com/sujithnavva) — Cybersecurity Engineer.

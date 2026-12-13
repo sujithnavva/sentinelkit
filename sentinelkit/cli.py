@@ -18,6 +18,7 @@ MODULES = {
     "headers": "Score HTTP security headers for a URL",
     "logs": "Detect brute-force patterns in auth/access logs",
     "secrets": "Scan files for leaked secrets (redacted output)",
+    "ui": "Launch the local web dashboard (stdlib only)",
 }
 
 
@@ -150,6 +151,11 @@ def main(argv=None):
     secrets.add_argument("path", help="file to scan for leaked secrets")
     secrets.add_argument("--json", action="store_true",
                          help="print the report as JSON instead of text")
+    ui = sub.add_parser("ui", help=MODULES["ui"])
+    ui.add_argument("--host", default="127.0.0.1",
+                    help="bind address (default 127.0.0.1, localhost only)")
+    ui.add_argument("--port", type=int, default=8765,
+                    help="port to serve on (default 8765)")
     args = parser.parse_args(argv)
     if args.command == "modules":
         for name, desc in MODULES.items():
@@ -161,6 +167,9 @@ def main(argv=None):
         return _run_logs(args)
     if args.command == "secrets":
         return _run_secrets(args)
+    if args.command == "ui":
+        from .ui import serve
+        return serve(host=args.host, port=args.port)
     parser.print_help()
     return 0
 
