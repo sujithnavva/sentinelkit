@@ -5,7 +5,7 @@ import sys
 
 from . import __version__
 from .logs import DEFAULT_THRESHOLD, analyze_file
-from .secrets import analyze_file as analyze_secrets_file
+from .secrets import analyze_path as analyze_secrets_path
 from .headers import (
     DEFAULT_TIMEOUT,
     FetchError,
@@ -95,13 +95,18 @@ def _run_logs(args):
 
 
 def _run_secrets(args):
-    """Scan one file for leaked secrets; values are always redacted.
+    """Scan a file or folder for leaked secrets; values stay redacted.
+
+    Folders are scanned recursively, skipping VCS/dependency/build
+    directories, binary and oversized files, and symlinks, plus any
+    ``--ignore GLOB`` / ``.sentinelignore`` rules.
 
     Exit codes: 0 = nothing found, 1 = at least one finding,
-    2 = the file could not be read.
+    2 = the path could not be read or some files errored mid-scan
+    (an incomplete scan is never reported as clean).
     """
     try:
-        report = analyze_secrets_file(args.path)
+        report = analyze_secrets_path(args.path, ignore=args.ignore)
     except OSError as exc:
         if args.json:
             print(json.dumps({"module": "secrets", "error": str(exc)}, indent=2))
@@ -112,14 +117,28 @@ def _run_secrets(args):
         print(json.dumps(report, indent=2))
     else:
         for finding in report["findings"]:
-            print(f"[FOUND] {finding['type']} at {report['source']}:"
+            print(f"[FOUND] {finding['type']} at {finding['file']}:"
                   f"{finding['line']}:{finding['column']} "
                   f"(severity: {finding['severity']}) {finding['value']}")
+        for error in report["errors"]:
+            print(f"error: {error['file']}: {error['error']}",
+                  file=sys.stderr)
+        scanned = report["files_scanned"]
+        skipped = report["skipped_total"]
+        summary = f"Scanned {scanned} file(s)"
+        if skipped:
+            reasons = ", ".join(
+                f"{reason} {count}"
+                for reason, count in report["skipped"].items())
+            summary += f", skipped {skipped} ({reasons})"
+        print(summary + ".")
         if report["findings"]:
             print(f"{report['total']} potential secret(s) found - "
-                  "rotate them and remove from the file.")
-        else:
+                  "rotate them and remove them.")
+        elif not report["errors"]:
             print("Clean. No secrets found.")
+    if report["errors"]:
+        return 2
     return 1 if report["findings"] else 0
 
 
@@ -148,7 +167,12 @@ def main(argv=None):
     logs.add_argument("--json", action="store_true",
                       help="print the report as JSON instead of text")
     secrets = sub.add_parser("secrets", help=MODULES["secrets"])
-    secrets.add_argument("path", help="file to scan for leaked secrets")
+    secrets.add_argument("path", help="file or folder to scan for leaked secrets")
+    secrets.add_argument("--ignore", action="append", default=[],
+                         metavar="GLOB",
+                         help="skip paths matching this glob, e.g. "
+                              "'*.log' or 'fixtures/' (repeatable; "
+                              ".sentinelignore in the folder also applies)")
     secrets.add_argument("--json", action="store_true",
                          help="print the report as JSON instead of text")
     ui = sub.add_parser("ui", help=MODULES["ui"])

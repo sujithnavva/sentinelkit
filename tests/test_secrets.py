@@ -9,6 +9,7 @@ from sentinelkit.cli import main
 from sentinelkit.secrets import (
     REDACTED,
     analyze_lines,
+    analyze_path,
     redact,
     scan_line,
     scan_text,
@@ -147,6 +148,116 @@ class TestSecretsCommand(unittest.TestCase):
         with contextlib.redirect_stderr(err):
             self.assertEqual(main(["secrets", "/nonexistent/config.env"]), 2)
         self.assertIn("error:", err.getvalue())
+
+
+class TestFolderScan(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+
+    def write(self, rel, text):
+        path = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        mode = "wb" if isinstance(text, bytes) else "w"
+        with open(path, mode) as handle:
+            handle.write(text)
+        return path
+
+    def test_recursive_scan_tags_findings_with_relative_file(self):
+        self.write("app/config.py", f'aws = "{AWS_KEY}"\n')
+        self.write(".env", 'password = "hunter2hunter2"\n')
+        self.write("readme.txt", "nothing here\n")
+        report = analyze_path(self.root)
+        self.assertEqual(report["files_scanned"], 3)
+        self.assertEqual(report["total"], 2)
+        self.assertEqual(
+            [(f["file"], f["type"]) for f in report["findings"]],
+            [(".env", "generic-secret"),
+             (os.path.join("app", "config.py"), "aws-access-key")])
+        self.assertNotIn("hunter2", json.dumps(report))
+        self.assertNotIn(AWS_KEY, json.dumps(report))
+
+    def test_default_ignored_dirs_and_binary_and_large_skipped(self):
+        secret = 'password = "hunter2hunter2"\n'
+        self.write(".git/config", secret)
+        self.write("node_modules/pkg/index.js", secret)
+        self.write("__pycache__/mod.py", secret)
+        self.write("image.png", secret)
+        self.write("blob.bin", b"\x00\x01" + secret.encode())
+        self.write("big.txt", "x" * 2048 + "\n" + secret)
+        self.write("ok.txt", "clean\n")
+        report = analyze_path(self.root, max_file_size=1024)
+        self.assertEqual(report["total"], 0)
+        self.assertEqual(report["files_scanned"], 1)
+        self.assertEqual(report["skipped"]["ignored-dir"], 3)
+        self.assertEqual(report["skipped"]["binary"], 2)
+        self.assertEqual(report["skipped"]["too-large"], 1)
+
+    def test_ignore_globs_and_sentinelignore_file(self):
+        secret = 'password = "hunter2hunter2"\n'
+        self.write("fixtures/fake.py", secret)
+        self.write("app/debug.log", secret)
+        self.write("app/real.py", secret)
+        self.write(".sentinelignore", "# fixtures are fake\nfixtures/\n")
+        report = analyze_path(self.root, ignore=["*.log"])
+        self.assertEqual([f["file"] for f in report["findings"]],
+                         [os.path.join("app", "real.py")])
+        self.assertEqual(report["skipped"]["ignored"], 2)
+
+    def test_inline_ignore_skips_line(self):
+        self.assertEqual(
+            scan_text('password = "hunter2hunter2"  # sentinelkit:ignore'),
+            [])
+        self.write("fixture.py",
+                   'password = "hunter2hunter2"  # sentinelkit:ignore\n')
+        self.assertEqual(analyze_path(self.root)["total"], 0)
+
+    def test_symlinks_not_followed(self):
+        outside = self.write("outside/secret.py",
+                             'password = "hunter2hunter2"\n')
+        try:
+            os.symlink(outside, os.path.join(self.root, "link.py"))
+            os.symlink(os.path.join(self.root, "outside"),
+                       os.path.join(self.root, "linkdir"))
+        except OSError:
+            self.skipTest("symlinks unavailable")
+        report = analyze_path(self.root)
+        # Only the real file is scanned, exactly once.
+        self.assertEqual(report["files_scanned"], 1)
+        self.assertEqual(report["total"], 1)
+        self.assertEqual(report["skipped"]["symlink"], 2)
+
+    def test_explicit_file_scanned_even_if_binary_named(self):
+        path = self.write("creds.png", f'aws = "{AWS_KEY}"\n')
+        report = analyze_path(path)
+        self.assertEqual(report["total"], 1)
+        self.assertEqual(report["files_scanned"], 1)
+
+    def test_missing_path_raises(self):
+        with self.assertRaises(FileNotFoundError):
+            analyze_path(os.path.join(self.root, "nope"))
+
+    def test_cli_folder_exit_codes(self):
+        self.write("a.py", f'aws = "{AWS_KEY}"\n')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = main(["secrets", self.root])
+        self.assertEqual(code, 1)
+        self.assertIn("[FOUND] aws-access-key at a.py:1:", out.getvalue())
+        self.assertIn("Scanned 1 file(s)", out.getvalue())
+        self.assertNotIn(AWS_KEY, out.getvalue())
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = main(["secrets", self.root, "--ignore", "*.py", "--json"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out.getvalue())["total"], 0)
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = main(["secrets", os.path.join(self.root, "missing")])
+        self.assertEqual(code, 2)
 
 
 if __name__ == "__main__":
