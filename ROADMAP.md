@@ -12,7 +12,7 @@ Start: 2026-12-08 · Finish: 2026-12-21 · 2-3 meaningful commits per day
 | 5 | Dec 12 | Logs: thresholds, sample data, edge cases | ✅ done |
 | 6 | Dec 13 | Secrets module: patterns + redaction | ✅ done |
 | 7 | Dec 14 | Secrets: folder scan, ignore rules, exit codes | ✅ done |
-| 8 | Dec 15 | Unified risk score across modules |  |
+| 8 | Dec 15 | Unified risk score across modules | ✅ done |
 | 9 | Dec 16 | JSON report generator |  |
 | 10 | Dec 17 | HTML report generator | 🟡 partially delivered early: web UI dashboard (Dec 14) renders results in-browser; standalone HTML report file still planned |
 | 11 | Dec 18 | Config file + CLI polish |  |

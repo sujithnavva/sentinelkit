@@ -6,7 +6,7 @@ SentinelKit is a unified, zero-dependency security toolkit that brings
 together HTTP header checks, log analysis, and secrets scanning under one
 CLI, with a unified risk score and shareable reports.
 
-> Status: Day 7 of a 14-day build. See [ROADMAP.md](ROADMAP.md).
+> Status: Day 8 of a 14-day build. See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 
@@ -23,6 +23,8 @@ python -m sentinelkit secrets config.py
 python -m sentinelkit secrets .env --json
 python -m sentinelkit secrets .                 # scan a whole folder
 python -m sentinelkit secrets . --ignore '*.log' --ignore 'fixtures/'
+python -m sentinelkit scan --url example.com --log /var/log/auth.log --secrets .
+python -m sentinelkit scan --log examples/sample-auth.log --json
 python -m sentinelkit ui            # local dashboard at http://127.0.0.1:8765
 ```
 
@@ -77,6 +79,25 @@ The summary reports files scanned and skipped (with reasons). Exit code is
 0 when clean, 1 when anything is found, and 2 when the path cannot be read
 or some files errored mid-scan — an incomplete scan is never called clean,
 which makes it safe to gate CI on.
+
+## Unified risk score (`scan`)
+
+`scan` runs any subset of the three checks together and reduces them to
+one 0-100 risk score (higher is worse). Each module first gets its own
+risk: headers invert their score (`100 - score`); logs take the worst
+brute-force suspect (medium 40, high 70, critical 100, +5 per extra
+suspect, +15 if a possible compromise is flagged); secrets take the
+worst finding (medium 30, high 60, critical 90, +5 per extra finding),
+all capped at 100. The unified score blends the worst module with the
+weighted mean of the modules that ran (headers 0.30, logs 0.35, secrets
+0.35): `round(0.5 * worst + 0.5 * weighted_mean)` — so one critical
+finding cannot be diluted away by two clean checks. Levels: 0 none,
+1-24 low, 25-49 medium, 50-74 high, 75-100 critical. Pass any of
+`--url`, `--log`, `--secrets` (with the usual `--threshold`/`--allow`/
+`--ignore` options) and `--json` for the full breakdown plus each
+module report. Exit code is 0 below medium, 1 at medium or worse, and
+2 when nothing was requested or a requested check could not run — an
+incomplete scan is never reported as low risk.
 
 ## Web UI
 

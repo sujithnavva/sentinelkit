@@ -5,6 +5,7 @@ import sys
 
 from . import __version__
 from .logs import DEFAULT_THRESHOLD, analyze_file
+from .risk import unified_risk
 from .secrets import analyze_path as analyze_secrets_path
 from .headers import (
     DEFAULT_TIMEOUT,
@@ -18,6 +19,7 @@ MODULES = {
     "headers": "Score HTTP security headers for a URL",
     "logs": "Detect brute-force patterns in auth/access logs",
     "secrets": "Scan files for leaked secrets (redacted output)",
+    "scan": "Run checks together and report one unified risk score",
     "ui": "Launch the local web dashboard (stdlib only)",
 }
 
@@ -142,6 +144,71 @@ def _run_secrets(args):
     return 1 if report["findings"] else 0
 
 
+
+def _run_scan(args):
+    """Run any subset of checks and report one unified risk score.
+
+    Exit codes: 0 = unified risk below medium (<25), 1 = medium or
+    worse, 2 = no check was requested or a requested check could not
+    run (an incomplete scan is never reported as low risk).
+    """
+    reports = []
+    errors = {}
+    if args.url:
+        try:
+            result = fetch_headers(args.url, timeout=args.timeout)
+            reports.append(build_report(
+                result, evaluate_headers(result.headers)))
+        except (FetchError, ValueError) as exc:
+            errors["headers"] = str(exc)
+    if args.logfile:
+        try:
+            reports.append(analyze_file(
+                args.logfile, threshold=args.threshold,
+                allowlist=args.allow))
+        except (OSError, ValueError) as exc:
+            errors["logs"] = str(exc)
+    if args.secrets_path:
+        try:
+            report = analyze_secrets_path(
+                args.secrets_path, ignore=args.ignore)
+            if report["errors"]:
+                errors["secrets"] = (
+                    f"{len(report['errors'])} file(s) errored mid-scan; "
+                    "scan incomplete")
+            else:
+                reports.append(report)
+        except OSError as exc:
+            errors["secrets"] = str(exc)
+    if not reports and not errors:
+        message = ("nothing to scan: pass at least one of "
+                   "--url, --log, or --secrets")
+        if args.json:
+            print(json.dumps({"module": "scan", "error": message},
+                             indent=2))
+        else:
+            print(f"error: {message}", file=sys.stderr)
+        return 2
+    risk = unified_risk(reports) if reports else None
+    if args.json:
+        print(json.dumps({"module": "scan", "risk": risk,
+                          "errors": errors, "reports": reports},
+                         indent=2))
+    else:
+        if risk:
+            for name, entry in risk["modules"].items():
+                print(f"{name:8} risk {entry['risk']:3}/100 "
+                      f"({entry['level']}) - {entry['detail']}")
+            print(f"\nUnified risk: {risk['score']}/100 "
+                  f"({risk['level']}), worst module: "
+                  f"{risk['worst_module']}")
+        for name, message in errors.items():
+            print(f"error: {name}: {message}", file=sys.stderr)
+    if errors:
+        return 2
+    return 1 if risk["score"] >= 25 else 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="sentinelkit",
@@ -175,6 +242,25 @@ def main(argv=None):
                               ".sentinelignore in the folder also applies)")
     secrets.add_argument("--json", action="store_true",
                          help="print the report as JSON instead of text")
+    scan = sub.add_parser("scan", help=MODULES["scan"])
+    scan.add_argument("--url", help="also check this URL's security headers")
+    scan.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
+                      help=f"headers fetch timeout in seconds (default {DEFAULT_TIMEOUT:g})")
+    scan.add_argument("--log", dest="logfile",
+                      help="also analyze this auth/access log")
+    scan.add_argument("--threshold", type=_positive_int,
+                      default=DEFAULT_THRESHOLD,
+                      help=f"failures from one IP that raise an alert (default {DEFAULT_THRESHOLD})")
+    scan.add_argument("--allow", action="append", default=[],
+                      metavar="IP/CIDR",
+                      help="never alert on this IP or CIDR range (repeatable)")
+    scan.add_argument("--secrets", dest="secrets_path",
+                      help="also scan this file or folder for leaked secrets")
+    scan.add_argument("--ignore", action="append", default=[],
+                      metavar="GLOB",
+                      help="skip secret-scan paths matching this glob (repeatable)")
+    scan.add_argument("--json", action="store_true",
+                      help="print the report as JSON instead of text")
     ui = sub.add_parser("ui", help=MODULES["ui"])
     ui.add_argument("--host", default="127.0.0.1",
                     help="bind address (default 127.0.0.1, localhost only)")
@@ -191,6 +277,8 @@ def main(argv=None):
         return _run_logs(args)
     if args.command == "secrets":
         return _run_secrets(args)
+    if args.command == "scan":
+        return _run_scan(args)
     if args.command == "ui":
         from .ui import serve
         return serve(host=args.host, port=args.port)

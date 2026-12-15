@@ -10,7 +10,7 @@ from sentinelkit.headers import CHECKS, FetchError, FetchResult
 
 class TestCli(unittest.TestCase):
     def test_modules_registered(self):
-        self.assertEqual(set(MODULES), {"headers", "logs", "secrets", "ui"})
+        self.assertEqual(set(MODULES), {"headers", "logs", "secrets", "scan", "ui"})
 
     def test_modules_command(self):
         with contextlib.redirect_stdout(io.StringIO()):
