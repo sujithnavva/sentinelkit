@@ -5,6 +5,7 @@ import sys
 
 from . import __version__
 from .logs import DEFAULT_THRESHOLD, analyze_file
+from .report import build_report as build_json_report, write_report
 from .risk import unified_risk
 from .secrets import analyze_path as analyze_secrets_path
 from .headers import (
@@ -149,8 +150,11 @@ def _run_scan(args):
     """Run any subset of checks and report one unified risk score.
 
     Exit codes: 0 = unified risk below medium (<25), 1 = medium or
-    worse, 2 = no check was requested or a requested check could not
-    run (an incomplete scan is never reported as low risk).
+    worse, 2 = no check was requested, a requested check could not
+    run, or the --report file could not be written (an incomplete
+    scan is never reported as low risk). ``--json`` prints the
+    versioned report document; ``--report PATH`` also writes it to a
+    file, including when a check failed (``complete: false``).
     """
     reports = []
     errors = {}
@@ -181,19 +185,18 @@ def _run_scan(args):
         except OSError as exc:
             errors["secrets"] = str(exc)
     if not reports and not errors:
-        message = ("nothing to scan: pass at least one of "
-                   "--url, --log, or --secrets")
-        if args.json:
-            print(json.dumps({"module": "scan", "error": message},
-                             indent=2))
-        else:
-            print(f"error: {message}", file=sys.stderr)
-        return 2
-    risk = unified_risk(reports) if reports else None
+        errors = {"scan": ("nothing to scan: pass at least one of "
+                           "--url, --log, or --secrets")}
+    document = build_json_report(reports, errors=errors)
+    risk = document["risk"]
+    report_error = None
+    if args.report:
+        try:
+            write_report(document, args.report)
+        except OSError as exc:
+            report_error = f"could not write report to {args.report}: {exc}"
     if args.json:
-        print(json.dumps({"module": "scan", "risk": risk,
-                          "errors": errors, "reports": reports},
-                         indent=2))
+        print(json.dumps(document, indent=2))
     else:
         if risk:
             for name, entry in risk["modules"].items():
@@ -204,6 +207,11 @@ def _run_scan(args):
                   f"{risk['worst_module']}")
         for name, message in errors.items():
             print(f"error: {name}: {message}", file=sys.stderr)
+        if args.report and not report_error:
+            print(f"Report written to {args.report}")
+    if report_error:
+        print(f"error: {report_error}", file=sys.stderr)
+        return 2
     if errors:
         return 2
     return 1 if risk["score"] >= 25 else 0
@@ -260,7 +268,10 @@ def main(argv=None):
                       metavar="GLOB",
                       help="skip secret-scan paths matching this glob (repeatable)")
     scan.add_argument("--json", action="store_true",
-                      help="print the report as JSON instead of text")
+                      help="print the versioned JSON report instead of text")
+    scan.add_argument("--report", metavar="PATH",
+                      help="also write the JSON report to this file "
+                           "(parent folders are created)")
     ui = sub.add_parser("ui", help=MODULES["ui"])
     ui.add_argument("--host", default="127.0.0.1",
                     help="bind address (default 127.0.0.1, localhost only)")

@@ -6,7 +6,7 @@ SentinelKit is a unified, zero-dependency security toolkit that brings
 together HTTP header checks, log analysis, and secrets scanning under one
 CLI, with a unified risk score and shareable reports.
 
-> Status: Day 8 of a 14-day build. See [ROADMAP.md](ROADMAP.md).
+> Status: Day 9 of a 14-day build. See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 
@@ -25,6 +25,7 @@ python -m sentinelkit secrets .                 # scan a whole folder
 python -m sentinelkit secrets . --ignore '*.log' --ignore 'fixtures/'
 python -m sentinelkit scan --url example.com --log /var/log/auth.log --secrets .
 python -m sentinelkit scan --log examples/sample-auth.log --json
+python -m sentinelkit scan --log examples/sample-auth.log --report report.json
 python -m sentinelkit ui            # local dashboard at http://127.0.0.1:8765
 ```
 
@@ -98,6 +99,24 @@ finding cannot be diluted away by two clean checks. Levels: 0 none,
 module report. Exit code is 0 below medium, 1 at medium or worse, and
 2 when nothing was requested or a requested check could not run — an
 incomplete scan is never reported as low risk.
+
+## JSON report
+
+`scan --json` prints a versioned report document (`schema_version: "1.0"`)
+and `scan --report PATH` writes the same document to a file (parent
+folders are created, and the write is atomic, so CI never reads a
+half-written report). The document carries provenance (`tool`,
+`generated_at` in UTC), a `summary` with the risk score/level, modules
+run and failed, and finding counts, the unified `risk` breakdown, and
+each module report under `modules` (also as the `reports` list). If a
+requested check fails, the report is still written with
+`complete: false` and the failure named under `errors` — a partial scan
+is never dressed up as a clean one, and the exit code stays 2. Secret
+values are force-redacted in the report even if a module report somehow
+carried one, so the file is safe to attach to an issue or keep as a CI
+artifact. Within a schema major version fields are only added, never
+renamed or removed; `sentinelkit.report.read_report` loads and validates
+a report file for other tools (the HTML renderer reads this format).
 
 ## Web UI
 
