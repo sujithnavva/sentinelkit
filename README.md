@@ -6,7 +6,7 @@ SentinelKit is a unified, zero-dependency security toolkit that brings
 together HTTP header checks, log analysis, and secrets scanning under one
 CLI, with a unified risk score and shareable reports.
 
-> Status: Day 9 of a 14-day build. See [ROADMAP.md](ROADMAP.md).
+> Status: Day 10 of a 14-day build. See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 
@@ -26,6 +26,7 @@ python -m sentinelkit secrets . --ignore '*.log' --ignore 'fixtures/'
 python -m sentinelkit scan --url example.com --log /var/log/auth.log --secrets .
 python -m sentinelkit scan --log examples/sample-auth.log --json
 python -m sentinelkit scan --log examples/sample-auth.log --report report.json
+python -m sentinelkit scan --log examples/sample-auth.log --html report.html
 python -m sentinelkit ui            # local dashboard at http://127.0.0.1:8765
 ```
 
@@ -117,6 +118,25 @@ carried one, so the file is safe to attach to an issue or keep as a CI
 artifact. Within a schema major version fields are only added, never
 renamed or removed; `sentinelkit.report.read_report` loads and validates
 a report file for other tools (the HTML renderer reads this format).
+
+## HTML report
+
+`scan --html PATH` writes the same report document as a single
+standalone HTML file: unified risk score with a per-module breakdown,
+summary counts, and a section per check (header PASS/MISS table,
+brute-force suspects with possible-compromise warnings, redacted
+secret findings). It is safe to attach to an issue or keep as a CI
+artifact and open offline — all CSS is inline, there is no JavaScript
+and nothing is loaded from outside the file (a
+`Content-Security-Policy: default-src 'none'` meta tag enforces that
+in the browser), and every value from the scan (URL, log usernames
+and IPs, file paths, error messages) is HTML-escaped. Secret values
+stay `[REDACTED]`; a report still carrying an unredacted value is
+refused rather than rendered. If a requested check fails, the HTML is
+still written, labelled an incomplete scan with the failed checks
+named at the top, and the exit code stays 2. `--html` and `--report`
+can be used together; `sentinelkit.html_report.render_html` renders a
+report document for other tools.
 
 ## Web UI
 

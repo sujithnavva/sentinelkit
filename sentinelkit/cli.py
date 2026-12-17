@@ -5,6 +5,7 @@ import sys
 
 from . import __version__
 from .logs import DEFAULT_THRESHOLD, analyze_file
+from .html_report import write_html_report
 from .report import build_report as build_json_report, write_report
 from .risk import unified_risk
 from .secrets import analyze_path as analyze_secrets_path
@@ -189,12 +190,19 @@ def _run_scan(args):
                            "--url, --log, or --secrets")}
     document = build_json_report(reports, errors=errors)
     risk = document["risk"]
-    report_error = None
-    if args.report:
+    report_errors = []
+    written = []
+    for path, writer, label in (
+            (args.report, write_report, "Report"),
+            (args.html, write_html_report, "HTML report")):
+        if not path:
+            continue
         try:
-            write_report(document, args.report)
+            writer(document, path)
+            written.append(f"{label} written to {path}")
         except OSError as exc:
-            report_error = f"could not write report to {args.report}: {exc}"
+            report_errors.append(
+                f"could not write {label.lower()} to {path}: {exc}")
     if args.json:
         print(json.dumps(document, indent=2))
     else:
@@ -207,10 +215,11 @@ def _run_scan(args):
                   f"{risk['worst_module']}")
         for name, message in errors.items():
             print(f"error: {name}: {message}", file=sys.stderr)
-        if args.report and not report_error:
-            print(f"Report written to {args.report}")
-    if report_error:
-        print(f"error: {report_error}", file=sys.stderr)
+        for line in written:
+            print(line)
+    if report_errors:
+        for message in report_errors:
+            print(f"error: {message}", file=sys.stderr)
         return 2
     if errors:
         return 2
@@ -272,6 +281,9 @@ def main(argv=None):
     scan.add_argument("--report", metavar="PATH",
                       help="also write the JSON report to this file "
                            "(parent folders are created)")
+    scan.add_argument("--html", metavar="PATH",
+                      help="also write a standalone HTML report to "
+                           "this file (no scripts, no external assets)")
     ui = sub.add_parser("ui", help=MODULES["ui"])
     ui.add_argument("--host", default="127.0.0.1",
                     help="bind address (default 127.0.0.1, localhost only)")

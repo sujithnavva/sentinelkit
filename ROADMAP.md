@@ -14,7 +14,7 @@ Start: 2026-12-08 · Finish: 2026-12-21 · 2-3 meaningful commits per day
 | 7 | Dec 14 | Secrets: folder scan, ignore rules, exit codes | ✅ done |
 | 8 | Dec 15 | Unified risk score across modules | ✅ done |
 | 9 | Dec 16 | JSON report generator | ✅ done |
-| 10 | Dec 17 | HTML report generator | 🟡 partially delivered early: web UI dashboard (Dec 14) renders results in-browser; standalone HTML report file still planned |
+| 10 | Dec 17 | HTML report generator | ✅ done (`scan --html`, standalone file; web UI dashboard landed early Dec 14) |
 | 11 | Dec 18 | Config file + CLI polish |  |
 | 12 | Dec 19 | CI, packaging, README examples |  |
 | 13 | Dec 20 | Hardening: edge cases, docs, demo data |  |
