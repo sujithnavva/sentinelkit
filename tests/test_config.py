@@ -2,16 +2,19 @@ import contextlib
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
-from sentinelkit import cli
+from sentinelkit import cli, config as config_module
 from sentinelkit.cli import main
 from sentinelkit.config import (
     ConfigError, discover_config, empty_config, load_config, validate_config,
 )
 from sentinelkit.headers import CHECKS, FetchResult
+
+HAS_TOMLLIB = sys.version_info >= (3, 11)
 
 LOG_3_FAILURES = "\n".join(
     f"Dec 12 08:02:0{i} host sshd[102]: Failed password for root "
@@ -71,6 +74,7 @@ class TestValidateConfig(unittest.TestCase):
 
 
 class TestLoadConfig(unittest.TestCase):
+    @unittest.skipUnless(HAS_TOMLLIB, "config files need Python 3.11+ tomllib")
     def test_explicit_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = write(os.path.join(tmp, "team.toml"),
@@ -83,12 +87,21 @@ class TestLoadConfig(unittest.TestCase):
         with self.assertRaisesRegex(ConfigError, "not found"):
             load_config("/nonexistent/team.toml")
 
+    def test_config_file_without_tomllib_is_clear_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write(os.path.join(tmp, "team.toml"), "[logs]\\nthreshold = 3\\n")
+            with mock.patch.object(config_module, "tomllib", None):
+                with self.assertRaisesRegex(ConfigError, "need Python 3.11"):
+                    load_config(path)
+
+    @unittest.skipUnless(HAS_TOMLLIB, "config files need Python 3.11+ tomllib")
     def test_invalid_toml_is_an_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = write(os.path.join(tmp, "bad.toml"), "[logs\n")
             with self.assertRaisesRegex(ConfigError, "invalid TOML"):
                 load_config(path)
 
+    @unittest.skipUnless(HAS_TOMLLIB, "config files need Python 3.11+ tomllib")
     def test_auto_discovery_and_absence(self):
         with tempfile.TemporaryDirectory() as tmp:
             config, used = load_config(cwd=tmp)
@@ -109,6 +122,7 @@ class TestConfigCli(unittest.TestCase):
             code = main(argv)
         return code, out.getvalue(), err.getvalue()
 
+    @unittest.skipUnless(HAS_TOMLLIB, "config files need Python 3.11+ tomllib")
     def test_config_command_shows_effective_settings(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = write(os.path.join(tmp, "team.toml"),
@@ -121,6 +135,7 @@ class TestConfigCli(unittest.TestCase):
             self.assertEqual(document["effective"]["headers"]["timeout"], 10.0)
             self.assertEqual(document["effective"]["ui"]["port"], 8765)
 
+    @unittest.skipUnless(HAS_TOMLLIB, "config files need Python 3.11+ tomllib")
     def test_config_threshold_applies_and_flag_overrides(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = write(os.path.join(tmp, "auth.log"), LOG_3_FAILURES)
@@ -134,6 +149,7 @@ class TestConfigCli(unittest.TestCase):
             code, _, _ = self.run_main(["--no-config", "logs", log])
             self.assertEqual(code, 0)  # default threshold is 5
 
+    @unittest.skipUnless(HAS_TOMLLIB, "config files need Python 3.11+ tomllib")
     def test_scan_targets_come_from_config(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = write(os.path.join(tmp, "auth.log"), LOG_3_FAILURES)
@@ -143,6 +159,7 @@ class TestConfigCli(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("Unified risk:", out)
 
+    @unittest.skipUnless(HAS_TOMLLIB, "config files need Python 3.11+ tomllib")
     def test_no_config_ignores_discovered_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             write(os.path.join(tmp, "sentinelkit.toml"),
@@ -154,6 +171,7 @@ class TestConfigCli(unittest.TestCase):
                 code, _, _ = self.run_main(["--no-config", "logs", log])
                 self.assertEqual(code, 0)
 
+    @unittest.skipUnless(HAS_TOMLLIB, "config files need Python 3.11+ tomllib")
     def test_headers_timeout_from_config_and_flag(self):
         result = FetchResult(url="https://example.com/", status=200,
                              headers={name: "x" for name, _ in CHECKS})
@@ -168,6 +186,7 @@ class TestConfigCli(unittest.TestCase):
                                "--timeout", "7"])
                 fetch.assert_called_with("example.com", timeout=7.0)
 
+    @unittest.skipUnless(HAS_TOMLLIB, "config files need Python 3.11+ tomllib")
     def test_secrets_ignore_from_config_flag_replaces_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             # Fake credential in a fixture file, assembled at runtime so
@@ -182,6 +201,7 @@ class TestConfigCli(unittest.TestCase):
                 ["--config", path, "secrets", tmp, "--ignore", "other.txt"])
             self.assertEqual(code, 1)  # flag list replaces config list
 
+    @unittest.skipUnless(HAS_TOMLLIB, "config files need Python 3.11+ tomllib")
     def test_ui_host_and_port_from_config(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = write(os.path.join(tmp, "team.toml"),
@@ -191,6 +211,7 @@ class TestConfigCli(unittest.TestCase):
                 self.assertEqual(code, 0)
                 serve.assert_called_once_with(host="127.0.0.1", port=9001)
 
+    @unittest.skipUnless(HAS_TOMLLIB, "config files need Python 3.11+ tomllib")
     def test_bad_config_exits_two_without_traceback(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = write(os.path.join(tmp, "bad.toml"),

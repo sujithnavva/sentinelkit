@@ -139,6 +139,8 @@ def load_config(path=None, cwd=None):
         path = discover_config(cwd)
         if path is None:
             return empty_config(), None
+    if not os.path.isfile(path):
+        raise ConfigError(f"config file not found: {path}")
     if tomllib is None:
         raise ConfigError(
             f"{path}: config files need Python 3.11+ (stdlib tomllib); "
@@ -146,8 +148,6 @@ def load_config(path=None, cwd=None):
     try:
         with open(path, "rb") as handle:
             data = tomllib.load(handle)
-    except FileNotFoundError:
-        raise ConfigError(f"config file not found: {path}") from None
     except OSError as exc:
         raise ConfigError(f"could not read config file {path}: {exc}") from None
     except tomllib.TOMLDecodeError as exc:
