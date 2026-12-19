@@ -1,12 +1,29 @@
 # SentinelKit
 
+[![tests](https://github.com/sujithnavva/sentinelkit/actions/workflows/tests.yml/badge.svg)](https://github.com/sujithnavva/sentinelkit/actions/workflows/tests.yml)
+
 **Securing systems at scale — one check at a time.**
 
 SentinelKit is a unified, zero-dependency security toolkit that brings
 together HTTP header checks, log analysis, and secrets scanning under one
 CLI, with a unified risk score and shareable reports.
 
-> Status: Day 10 of a 14-day build. See [ROADMAP.md](ROADMAP.md).
+> Status: Day 12 of a 14-day build. See [ROADMAP.md](ROADMAP.md).
+
+## Install
+
+Zero runtime dependencies — Python 3.10+ standard library only
+(config files need 3.11+ for `tomllib`). From a clone:
+
+```bash
+pip install .            # provides the `sentinelkit` command
+sentinelkit --version
+sentinelkit modules
+```
+
+Or skip installing and run it in place: `python -m sentinelkit ...`
+(every example below works either way — swap `python -m sentinelkit`
+for `sentinelkit`).
 
 ## Quick start
 
@@ -28,6 +45,9 @@ python -m sentinelkit scan --log examples/sample-auth.log --json
 python -m sentinelkit scan --log examples/sample-auth.log --report report.json
 python -m sentinelkit scan --log examples/sample-auth.log --html report.html
 python -m sentinelkit ui            # local dashboard at http://127.0.0.1:8765
+python -m sentinelkit config        # config file in use + effective settings
+python -m sentinelkit --config team.toml scan   # settings/targets from a file
+python -m sentinelkit --no-config scan --log examples/sample-auth.log
 ```
 
 ## Headers check
@@ -138,6 +158,46 @@ named at the top, and the exit code stays 2. `--html` and `--report`
 can be used together; `sentinelkit.html_report.render_html` renders a
 report document for other tools.
 
+## Config file
+
+Drop a `sentinelkit.toml` in your project root and every command picks
+it up automatically — no more repeating the same flags. Precedence is
+command-line flag > config file > built-in default, so a one-off run can
+always override the file; `--config PATH` loads a different file and
+`--no-config` ignores the file entirely (handy in CI).
+`python -m sentinelkit config` prints the file in use and the effective
+settings. See [examples/sentinelkit.toml](examples/sentinelkit.toml):
+
+```toml
+[headers]
+timeout = 5
+
+[logs]
+threshold = 5
+allow = ["10.0.0.0/8"]
+
+[secrets]
+ignore = ["*.log", "fixtures/"]
+
+[scan]               # plain `sentinelkit scan` then runs these
+url = "example.com"
+log = "/var/log/auth.log"
+secrets = "."
+report = "report.json"
+html = "report.html"
+
+[ui]
+host = "127.0.0.1"
+port = 8765
+```
+
+Every value is optional. Repeatable flags (`--allow`, `--ignore`)
+replace the config list rather than merging with it. Unknown sections
+or keys and wrong-typed values are an error (exit 2), so a typo like
+`treshold` fails loudly instead of being silently ignored. Parsing uses
+the stdlib `tomllib`, so config files need Python 3.11+; everything
+else still runs on 3.10 with flags only.
+
 ## Web UI
 
 ```bash
@@ -154,5 +214,42 @@ capped at 1 MB and file scans at 5 MB. API: `POST /api/headers`,
 `POST /api/logs`, `POST /api/secrets`, `GET /api/health`.
 
 <!-- Screenshot placeholder: add dashboard screenshot here (docs/ui.png) -->
+
+## Examples
+
+Bundled sample data, so you can see real output before pointing it at
+your own systems:
+
+```bash
+$ python -m sentinelkit logs examples/sample-auth.log
+Lines: 21  Events: 20  Failures: 17  Successes: 3
+[ALERT] 203.0.113.7 - 12 failed attempts (severity: high; users: admin, root, test)
+        WARNING: 1 successful login(s) from this IP after the failures - possible compromise, investigate
+# exit code 1 — a suspect was found
+```
+
+```bash
+# One unified risk score + shareable reports from the same sample:
+python -m sentinelkit scan --log examples/sample-auth.log
+python -m sentinelkit scan --log examples/sample-auth.log --report report.json --html report.html
+
+# Gate CI on a clean secrets scan (exit 1 = findings, 2 = scan incomplete):
+python -m sentinelkit secrets . --ignore '*.log' --ignore 'fixtures/'
+
+# Settings from a file instead of flags (see examples/sentinelkit.toml):
+cp examples/sentinelkit.toml sentinelkit.toml
+python -m sentinelkit config
+```
+
+## Development / CI
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+GitHub Actions runs the suite on Python 3.10-3.13, installs the
+package, and smoke-tests the `sentinelkit` console script against the
+bundled sample log; the 3.12 job also builds the wheel. Dependabot
+keeps the workflow actions current.
 
 Built by [Sujith Kumar Navva](https://github.com/sujithnavva) — Cybersecurity Engineer.

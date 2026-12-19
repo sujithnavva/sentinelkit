@@ -4,6 +4,7 @@ import json
 import sys
 
 from . import __version__
+from .config import ConfigError, empty_config, load_config
 from .logs import DEFAULT_THRESHOLD, analyze_file
 from .html_report import write_html_report
 from .report import build_report as build_json_report, write_report
@@ -63,6 +64,69 @@ def _positive_int(text):
         raise argparse.ArgumentTypeError(
             f"threshold must be at least 1, got {value}")
     return value
+
+
+def _positive_float(text):
+    value = float(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError(
+            f"timeout must be greater than 0, got {value:g}")
+    return value
+
+
+def _port(text):
+    value = int(text)
+    if not 1 <= value <= 65535:
+        raise argparse.ArgumentTypeError(
+            f"port must be 1-65535, got {value}")
+    return value
+
+
+def _apply_config(args, config):
+    """Fill unset options from ``config``, then built-in defaults.
+
+    Precedence: command-line flag > config file > default. Repeatable
+    flags (``--allow``/``--ignore``) replace the config list wholesale
+    when given, rather than merging, so a run can always narrow them.
+    """
+    headers, logs = config["headers"], config["logs"]
+    secrets, scan, ui = config["secrets"], config["scan"], config["ui"]
+    if getattr(args, "timeout", None) is None:
+        args.timeout = headers.get("timeout", DEFAULT_TIMEOUT)
+    if getattr(args, "threshold", None) is None:
+        args.threshold = logs.get("threshold", DEFAULT_THRESHOLD)
+    if getattr(args, "allow", None) is None:
+        args.allow = list(logs.get("allow", []))
+    if getattr(args, "ignore", None) is None:
+        args.ignore = list(secrets.get("ignore", []))
+    if args.command == "scan":
+        for attr, key in (("url", "url"), ("logfile", "log"),
+                          ("secrets_path", "secrets"),
+                          ("report", "report"), ("html", "html")):
+            if getattr(args, attr) is None:
+                setattr(args, attr, scan.get(key))
+    if args.command == "ui":
+        if args.host is None:
+            args.host = ui.get("host", "127.0.0.1")
+        if args.port is None:
+            args.port = ui.get("port", 8765)
+    return args
+
+
+def _effective_config(config):
+    """Config values with built-in defaults filled in, for display."""
+    return {
+        "headers": {"timeout": config["headers"].get(
+            "timeout", DEFAULT_TIMEOUT)},
+        "logs": {"threshold": config["logs"].get(
+                     "threshold", DEFAULT_THRESHOLD),
+                 "allow": list(config["logs"].get("allow", []))},
+        "secrets": {"ignore": list(config["secrets"].get("ignore", []))},
+        "scan": {key: config["scan"].get(key)
+                 for key in ("url", "log", "secrets", "report", "html")},
+        "ui": {"host": config["ui"].get("host", "127.0.0.1"),
+               "port": config["ui"].get("port", 8765)},
+    }
 
 
 def _run_logs(args):
@@ -187,7 +251,8 @@ def _run_scan(args):
             errors["secrets"] = str(exc)
     if not reports and not errors:
         errors = {"scan": ("nothing to scan: pass at least one of "
-                           "--url, --log, or --secrets")}
+                           "--url, --log, or --secrets "
+                           "(or set them under [scan] in sentinelkit.toml)")}
     document = build_json_report(reports, errors=errors)
     risk = document["risk"]
     report_errors = []
@@ -226,56 +291,88 @@ def _run_scan(args):
     return 1 if risk["score"] >= 25 else 0
 
 
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="sentinelkit",
         description="Unified security checks: headers, logs, and secrets",
+        epilog="examples:\n"
+               "  sentinelkit headers example.com\n"
+               "  sentinelkit logs /var/log/auth.log --threshold 3\n"
+               "  sentinelkit secrets .\n"
+               "  sentinelkit scan --url example.com --log auth.log "
+               "--secrets . --html report.html\n"
+               "  sentinelkit --config team.toml scan\n"
+               "  sentinelkit config   # show effective settings\n\n"
+               "A sentinelkit.toml in the current directory is loaded "
+               "automatically;\ncommand-line flags override it. "
+               "Use --no-config to ignore it.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version",
                         version=f"sentinelkit {__version__}")
+    config_group = parser.add_mutually_exclusive_group()
+    config_group.add_argument(
+        "--config", metavar="PATH",
+        help="load settings from this TOML file instead of "
+             "./sentinelkit.toml")
+    config_group.add_argument(
+        "--no-config", action="store_true",
+        help="ignore ./sentinelkit.toml (use flags and defaults only)")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("modules", help="List available check modules")
+    sub.add_parser("config",
+                   help="Show the config file in use and effective settings")
     headers = sub.add_parser("headers", help=MODULES["headers"])
     headers.add_argument("url", help="URL to check (https:// assumed if omitted)")
-    headers.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
-                         help=f"fetch timeout in seconds (default {DEFAULT_TIMEOUT:g})")
+    headers.add_argument("--timeout", type=_positive_float, default=None,
+                         help=f"fetch timeout in seconds "
+                              f"(config [headers] timeout; default {DEFAULT_TIMEOUT:g})")
     headers.add_argument("--json", action="store_true",
                          help="print the report as JSON instead of text")
     logs = sub.add_parser("logs", help=MODULES["logs"])
     logs.add_argument("logfile", help="path to the auth/access log to analyze")
-    logs.add_argument("--threshold", type=_positive_int, default=DEFAULT_THRESHOLD,
-                      help=f"failures from one IP that raise an alert (default {DEFAULT_THRESHOLD})")
-    logs.add_argument("--allow", action="append", default=[], metavar="IP/CIDR",
+    logs.add_argument("--threshold", type=_positive_int, default=None,
+                      help=f"failures from one IP that raise an alert "
+                           f"(config [logs] threshold; default {DEFAULT_THRESHOLD})")
+    logs.add_argument("--allow", action="append", default=None, metavar="IP/CIDR",
                       help="never alert on this IP or CIDR range "
-                           "(repeatable; e.g. --allow 10.0.0.0/8)")
+                           "(repeatable; replaces config [logs] allow)")
     logs.add_argument("--json", action="store_true",
                       help="print the report as JSON instead of text")
     secrets = sub.add_parser("secrets", help=MODULES["secrets"])
     secrets.add_argument("path", help="file or folder to scan for leaked secrets")
-    secrets.add_argument("--ignore", action="append", default=[],
+    secrets.add_argument("--ignore", action="append", default=None,
                          metavar="GLOB",
                          help="skip paths matching this glob, e.g. "
-                              "'*.log' or 'fixtures/' (repeatable; "
-                              ".sentinelignore in the folder also applies)")
+                              "'*.log' or 'fixtures/' (repeatable; replaces "
+                              "config [secrets] ignore; .sentinelignore in "
+                              "the folder also applies)")
     secrets.add_argument("--json", action="store_true",
                          help="print the report as JSON instead of text")
-    scan = sub.add_parser("scan", help=MODULES["scan"])
+    scan = sub.add_parser(
+        "scan", help=MODULES["scan"],
+        epilog="Targets can also come from [scan] in sentinelkit.toml, "
+               "so a configured\nproject can run plain `sentinelkit scan`.")
     scan.add_argument("--url", help="also check this URL's security headers")
-    scan.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
-                      help=f"headers fetch timeout in seconds (default {DEFAULT_TIMEOUT:g})")
+    scan.add_argument("--timeout", type=_positive_float, default=None,
+                      help=f"headers fetch timeout in seconds "
+                           f"(config [headers] timeout; default {DEFAULT_TIMEOUT:g})")
     scan.add_argument("--log", dest="logfile",
                       help="also analyze this auth/access log")
-    scan.add_argument("--threshold", type=_positive_int,
-                      default=DEFAULT_THRESHOLD,
-                      help=f"failures from one IP that raise an alert (default {DEFAULT_THRESHOLD})")
-    scan.add_argument("--allow", action="append", default=[],
+    scan.add_argument("--threshold", type=_positive_int, default=None,
+                      help=f"failures from one IP that raise an alert "
+                           f"(config [logs] threshold; default {DEFAULT_THRESHOLD})")
+    scan.add_argument("--allow", action="append", default=None,
                       metavar="IP/CIDR",
-                      help="never alert on this IP or CIDR range (repeatable)")
+                      help="never alert on this IP or CIDR range "
+                           "(repeatable; replaces config [logs] allow)")
     scan.add_argument("--secrets", dest="secrets_path",
                       help="also scan this file or folder for leaked secrets")
-    scan.add_argument("--ignore", action="append", default=[],
+    scan.add_argument("--ignore", action="append", default=None,
                       metavar="GLOB",
-                      help="skip secret-scan paths matching this glob (repeatable)")
+                      help="skip secret-scan paths matching this glob "
+                           "(repeatable; replaces config [secrets] ignore)")
     scan.add_argument("--json", action="store_true",
                       help="print the versioned JSON report instead of text")
     scan.add_argument("--report", metavar="PATH",
@@ -285,15 +382,37 @@ def main(argv=None):
                       help="also write a standalone HTML report to "
                            "this file (no scripts, no external assets)")
     ui = sub.add_parser("ui", help=MODULES["ui"])
-    ui.add_argument("--host", default="127.0.0.1",
-                    help="bind address (default 127.0.0.1, localhost only)")
-    ui.add_argument("--port", type=int, default=8765,
-                    help="port to serve on (default 8765)")
+    ui.add_argument("--host", default=None,
+                    help="bind address (config [ui] host; "
+                         "default 127.0.0.1, localhost only)")
+    ui.add_argument("--port", type=_port, default=None,
+                    help="port to serve on (config [ui] port; default 8765)")
     args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return 0
     if args.command == "modules":
         for name, desc in MODULES.items():
             print(f"{name:10} {desc}")
         return 0
+    try:
+        if args.no_config:
+            config, config_path = empty_config(), None
+        else:
+            config, config_path = load_config(args.config)
+    except ConfigError as exc:
+        if getattr(args, "json", False):
+            print(json.dumps({"module": args.command, "error": str(exc)},
+                             indent=2))
+        else:
+            print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.command == "config":
+        print(json.dumps(
+            {"config_file": config_path,
+             "effective": _effective_config(config)}, indent=2))
+        return 0
+    _apply_config(args, config)
     if args.command == "headers":
         return _run_headers(args)
     if args.command == "logs":

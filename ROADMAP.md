@@ -15,8 +15,8 @@ Start: 2026-12-08 · Finish: 2026-12-21 · 2-3 meaningful commits per day
 | 8 | Dec 15 | Unified risk score across modules | ✅ done |
 | 9 | Dec 16 | JSON report generator | ✅ done |
 | 10 | Dec 17 | HTML report generator | ✅ done (`scan --html`, standalone file; web UI dashboard landed early Dec 14) |
-| 11 | Dec 18 | Config file + CLI polish |  |
-| 12 | Dec 19 | CI, packaging, README examples |  |
+| 11 | Dec 18 | Config file + CLI polish | ✅ done (`sentinelkit.toml` auto-discovery, `--config`/`--no-config`, `config` subcommand) |
+| 12 | Dec 19 | CI, packaging, README examples | ✅ done (3.10-3.13 matrix + install smoke test, wheel/sdist metadata, verified examples) |
 | 13 | Dec 20 | Hardening: edge cases, docs, demo data |  |
 | 14 | Dec 21 | Final report, release notes, wrap-up |  |
 

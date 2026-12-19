@@ -1,0 +1,4 @@
+include README.md ROADMAP.md LICENSE
+recursive-include examples *.log *.toml
+global-exclude *.pyc
+prune tests

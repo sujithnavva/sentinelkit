@@ -1,0 +1,26 @@
+# Example SentinelKit config. Copy to sentinelkit.toml in your project
+# root and edit; every value is optional. Command-line flags override
+# these settings, and --no-config ignores the file entirely.
+# Check what is in effect with: python -m sentinelkit config
+
+[headers]
+timeout = 5
+
+[logs]
+threshold = 5
+allow = ["10.0.0.0/8"]
+
+[secrets]
+ignore = ["*.log", "fixtures/"]
+
+# With targets set here, plain `python -m sentinelkit scan` runs them.
+[scan]
+# url = "example.com"
+# log = "/var/log/auth.log"
+secrets = "."
+# report = "report.json"
+# html = "report.html"
+
+[ui]
+host = "127.0.0.1"
+port = 8765

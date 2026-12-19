@@ -1,13 +1,39 @@
 [build-system]
-requires=["setuptools>=61"]
-build-backend="setuptools.build_meta"
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
 
 [project]
-name="sentinelkit"
-version="0.1.0"
-description="Unified security checks: headers, logs, and secrets"
-requires-python=">=3.10"
-license={text="MIT"}
+name = "sentinelkit"
+version = "0.1.0"
+description = "Unified security checks: headers, logs, and secrets"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Sujith Kumar Navva" }]
+keywords = ["security", "headers", "log-analysis", "secrets-scanning", "cli"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
+# Zero runtime dependencies is a design promise: stdlib only.
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/sujithnavva/sentinelkit"
+Repository = "https://github.com/sujithnavva/sentinelkit"
+Issues = "https://github.com/sujithnavva/sentinelkit/issues"
 
 [project.scripts]
-sentinelkit="sentinelkit.cli:main"
+sentinelkit = "sentinelkit.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["sentinelkit*"]
